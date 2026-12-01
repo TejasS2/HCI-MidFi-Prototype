@@ -73,7 +73,7 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
           }`}
         >
           <Upload className="w-5 h-5 mb-2 text-neutral-700 stroke-[1.75]" />
-          <span className="text-sm font-medium text-neutral-900">Upload Chats</span>
+          <span className="text-sm font-medium text-neutral-900">Upload Chat</span>
           <span className="text-xs text-neutral-500 mt-1">
             {isDragOver ? 'Drop file to import' : 'Click or drag & drop'}
           </span>

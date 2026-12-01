@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUp, Mic, Paperclip, Plus, X } from 'lucide-react';
 
 interface ChatInputProps {
@@ -17,7 +17,16 @@ export const ChatInput: React.FC<ChatInputProps> = ({ onSendMessage, disabled = 
   const [attachedFileName, setAttachedFileName] = useState<string | null>(null);
   const [isListening, setIsListening] = useState(false);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
+  const voiceTimerRef = useRef<number | null>(null);
   const voiceIndexRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      if (voiceTimerRef.current !== null) {
+        window.clearTimeout(voiceTimerRef.current);
+      }
+    };
+  }, []);
 
   const canSend = !disabled && (value.trim().length > 0 || attachedFileName !== null);
 
@@ -49,6 +58,10 @@ export const ChatInput: React.FC<ChatInputProps> = ({ onSendMessage, disabled = 
 
   const handleMicrophoneClick = () => {
     if (isListening) {
+      if (voiceTimerRef.current !== null) {
+        window.clearTimeout(voiceTimerRef.current);
+        voiceTimerRef.current = null;
+      }
       setIsListening(false);
       return;
     }
@@ -56,9 +69,10 @@ export const ChatInput: React.FC<ChatInputProps> = ({ onSendMessage, disabled = 
     const nextPrompt =
       SAMPLE_VOICE_PROMPTS[voiceIndexRef.current % SAMPLE_VOICE_PROMPTS.length];
     voiceIndexRef.current += 1;
-    window.setTimeout(() => {
+    voiceTimerRef.current = window.setTimeout(() => {
       setValue((prev) => (prev.trim() ? `${prev.trim()} ${nextPrompt}` : nextPrompt));
       setIsListening(false);
+      voiceTimerRef.current = null;
     }, 600);
   };
 

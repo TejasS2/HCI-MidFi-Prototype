@@ -1,0 +1,32 @@
+{
+  "uuid": "c9f18a4e-7d23-4b81-a6e2-910b4c5e3f11",
+  "name": "Stripe Webhook",
+  "source": "claude",
+  "created_at": "2026-11-28T16:42:10Z",
+  "chat_messages": [
+    {
+      "uuid": "msg-001",
+      "sender": "human",
+      "text": "How do I design this feature? I need to build a Stripe payment webhook for our team's Java Spring Boot order service so orders automatically move from PENDING to PAID when a customer completes checkout.",
+      "created_at": "2026-11-28T16:42:10Z"
+    },
+    {
+      "uuid": "msg-002",
+      "sender": "assistant",
+      "text": "We will use a webhook. Create it in Java by exposing a dedicated POST endpoint that reads the raw request payload, verifies the Stripe-Signature header, enforces idempotency using the Stripe event ID, and updates the order state only on verified payment events.\n\nHere is a sample Stripe `payment_intent.succeeded` event JSON your endpoint will receive:\n\n```json\n{\n  \"id\": \"evt_3QX9kL2eZvKYlo2C18aB9cDe\",\n  \"object\": \"event\",\n  \"type\": \"payment_intent.succeeded\",\n  \"created\": 1732812130,\n  \"data\": {\n    \"object\": {\n      \"id\": \"pi_3QX9kL2eZvKYlo2C0xYz1234\",\n      \"amount_received\": 4900,\n      \"currency\": \"usd\",\n      \"status\": \"succeeded\",\n      \"metadata\": {\n        \"order_id\": \"ORD-88412\"\n      }\n    }\n  }\n}\n```\n\nAnd here is the Java Spring Boot controller implementation:\n\n```java\n@RestController\n@RequestMapping(\"/api/webhooks\")\npublic class StripeWebhookController {\n\n    @Value(\"${stripe.webhook.secret}\")\n    private String endpointSecret;\n\n    private final OrderPaymentService orderPaymentService;\n\n    public StripeWebhookController(OrderPaymentService orderPaymentService) {\n        this.orderPaymentService = orderPaymentService;\n    }\n\n    @PostMapping(\"/stripe\")\n    public ResponseEntity<String> handleStripeEvent(\n            @RequestBody String rawPayload,\n            @RequestHeader(\"Stripe-Signature\") String sigHeader) {\n        Event event;\n        try {\n            event = Webhook.constructEvent(rawPayload, sigHeader, endpointSecret);\n        } catch (SignatureVerificationException e) {\n            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(\"Invalid signature\");\n        }\n\n        orderPaymentService.processVerifiedEvent(event);\n        return ResponseEntity.ok(\"received\");\n    }\n}\n```\n\nKey design decisions:\n1. **Use a webhook instead of relying on the browser redirect:** Users can close the tab or lose connectivity after paying, so the server-to-server webhook is the reliable source of truth.\n2. **Verify `Stripe-Signature` on the raw request body:** Prevents spoofed requests from marking unpaid orders as PAID.\n3. **Return `200 OK` quickly:** Stripe retries non-2xx responses with exponential backoff.",
+      "created_at": "2026-11-28T16:42:24Z"
+    },
+    {
+      "uuid": "msg-003",
+      "sender": "human",
+      "text": "What happens if Stripe sends the same payment_intent.succeeded event twice? How should OrderPaymentService avoid double-fulfilling the order?",
+      "created_at": "2026-11-28T16:45:02Z"
+    },
+    {
+      "uuid": "msg-004",
+      "sender": "assistant",
+      "text": "Stripe guarantees **at-least-once delivery**, so duplicate webhook deliveries will happen in production (for example, if a network hiccup prevents Stripe from receiving your `200 OK`).\n\nHandle duplicates with an **idempotency table** keyed on `event.getId()` inside the same database transaction as the order status update:\n\n```java\n@Transactional\npublic void processVerifiedEvent(Event event) {\n    if (processedEventRepository.existsById(event.getId())) {\n        return; // Duplicate delivery — safely ignore\n    }\n\n    if (\"payment_intent.succeeded\".equals(event.getType())) {\n        PaymentIntent intent = (PaymentIntent) event.getDataObjectDeserializer()\n                .getObject().orElseThrow();\n        String orderId = intent.getMetadata().get(\"order_id\");\n        orderRepository.markOrderPaid(orderId, intent.getId());\n    } else if (\"payment_intent.payment_failed\".equals(event.getType())) {\n        PaymentIntent intent = (PaymentIntent) event.getDataObjectDeserializer()\n                .getObject().orElseThrow();\n        orderRepository.markOrderPaymentFailed(intent.getMetadata().get(\"order_id\"));\n    }\n\n    processedEventRepository.save(new ProcessedStripeEvent(event.getId()));\n}\n```\n\nPutting a `UNIQUE` primary key constraint on `processed_stripe_events.event_id` ensures even concurrent duplicate requests cannot fulfill the same order twice.",
+      "created_at": "2026-11-28T16:45:19Z"
+    }
+  ]
+}

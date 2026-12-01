@@ -1,21 +1,28 @@
 import React, { useEffect, useRef } from 'react';
 import { Paperclip } from 'lucide-react';
-import { ChatMessage } from '../../types/chat';
+import { ChatActionLink, ChatMessage } from '../../types/chat';
 
 interface MessageListProps {
   messages: ChatMessage[];
   isThinking: boolean;
+  onTriggerAction?: (action: ChatActionLink['action']) => void;
 }
 
-function renderInlineFormatting(text: string): React.ReactNode[] {
-  // Support **bold** and `inline code` cleanly without raw HTML injection
-  const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+export function renderInlineFormatting(text: string): React.ReactNode[] {
+  const tokens = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g);
   return tokens.map((token, idx) => {
     if (token.startsWith('**') && token.endsWith('**')) {
       return (
         <strong key={idx} className="font-semibold text-neutral-950">
           {token.slice(2, -2)}
         </strong>
+      );
+    }
+    if (token.startsWith('*') && token.endsWith('*') && token.length > 2) {
+      return (
+        <em key={idx} className="italic">
+          {token.slice(1, -1)}
+        </em>
       );
     }
     if (token.startsWith('`') && token.endsWith('`')) {
@@ -32,7 +39,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
   });
 }
 
-function renderMessageBody(content: string) {
+export function renderMessageBody(content: string) {
   const segments = content.split(/(```[\s\S]*?```)/g);
   return segments.map((segment, segIdx) => {
     if (segment.startsWith('```') && segment.endsWith('```')) {
@@ -51,6 +58,15 @@ function renderMessageBody(content: string) {
     return (
       <div key={segIdx} className="space-y-2.5">
         {paragraphs.map((paragraph, pIdx) => {
+          const trimmed = paragraph.trim();
+          if (trimmed.startsWith('### ')) {
+            return (
+              <h3 key={pIdx} className="text-sm font-semibold text-neutral-950 pt-1">
+                {renderInlineFormatting(trimmed.slice(4))}
+              </h3>
+            );
+          }
+
           const lines = paragraph.split('\n');
           return (
             <p key={pIdx} className="leading-relaxed">
@@ -68,7 +84,11 @@ function renderMessageBody(content: string) {
   });
 }
 
-export const MessageList: React.FC<MessageListProps> = ({ messages, isThinking }) => {
+export const MessageList: React.FC<MessageListProps> = ({
+  messages,
+  isThinking,
+  onTriggerAction,
+}) => {
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -98,7 +118,23 @@ export const MessageList: React.FC<MessageListProps> = ({ messages, isThinking }
                     <span className="truncate">{message.attachmentName}</span>
                   </div>
                 )}
+
                 {renderMessageBody(message.content)}
+
+                {!isUser && message.actions && message.actions.length > 0 && onTriggerAction && (
+                  <div className="mt-4 pt-3 border-t border-neutral-100 flex flex-wrap items-center gap-2">
+                    {message.actions.map((item, idx) => (
+                      <button
+                        key={`${message.id}-act-${idx}`}
+                        type="button"
+                        onClick={() => onTriggerAction(item.action)}
+                        className="px-3.5 py-1.5 rounded-full border border-neutral-300 bg-white text-xs font-medium text-neutral-900 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           );

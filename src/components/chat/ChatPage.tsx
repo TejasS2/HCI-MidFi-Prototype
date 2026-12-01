@@ -1,17 +1,23 @@
 import React, { useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import {
-  buildUploadedConversation,
-  deriveTitleFromPrompt,
-  generateMockAssistantReply,
-} from '../../data/mockConversations';
-import { ChatMessage, Conversation } from '../../types/chat';
+  ChatActionLink,
+  ChatMessage,
+  Conversation,
+  PersonaId,
+} from '../../types/chat';
+import {
+  createGenericNewConversation,
+  parseUploadedConversationFile,
+  resolveChatPrompt,
+} from '../../utils/chatAssistant';
 import { ChatInput } from './ChatInput';
 import { ChatSidebar } from './ChatSidebar';
 import { MessageList } from './MessageList';
 import { UploadDialog, UploadDialogStage } from './UploadDialog';
 
 interface ChatPageProps {
+  personaId: PersonaId;
   conversations: Conversation[];
   activeConversationId: string | null;
   onSelectConversation: (conversationId: string | null) => void;
@@ -19,9 +25,11 @@ interface ChatPageProps {
   onAppendMessage: (conversationId: string, message: ChatMessage) => void;
   onImportConversations: (imported: Conversation[]) => void;
   onStudyChat: (conversation: Conversation) => void;
+  onTriggerChatAction: (action: ChatActionLink['action']) => void;
 }
 
 export const ChatPage: React.FC<ChatPageProps> = ({
+  personaId,
   conversations,
   activeConversationId,
   onSelectConversation,
@@ -29,24 +37,21 @@ export const ChatPage: React.FC<ChatPageProps> = ({
   onAppendMessage,
   onImportConversations,
   onStudyChat,
+  onTriggerChatAction,
 }) => {
   const [isThinking, setIsThinking] = useState(false);
   const [uploadStage, setUploadStage] = useState<UploadDialogStage>('idle');
   const [uploadingFileName, setUploadingFileName] = useState<string | null>(null);
   const [lastImportedTitle, setLastImportedTitle] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const uploadFileInputRef = useRef<HTMLInputElement>(null);
 
   const activeConversation =
     conversations.find((c) => c.id === activeConversationId) ?? null;
 
-  const hasAssistantResponse =
-    activeConversation !== null &&
-    activeConversation.messages.some((m) => m.role === 'assistant');
-
   const showStudyChatButton =
-    activeConversation !== null &&
-    (activeConversation.messages.length > 0 || hasAssistantResponse);
+    activeConversation !== null && activeConversation.messages.length > 0;
 
   const openFilePicker = () => {
     uploadFileInputRef.current?.click();
@@ -62,40 +67,58 @@ export const ChatPage: React.FC<ChatPageProps> = ({
         : `${fileArray[0].name} + ${fileArray.length - 1} more`;
 
     setUploadingFileName(displayName);
+    setUploadError(null);
     setUploadStage('uploading');
 
     Promise.all(
       fileArray.map(
         (file) =>
-          new Promise<{ name: string; text?: string }>((resolve) => {
-            if (file.size > 512 * 1024) {
-              resolve({ name: file.name });
+          new Promise<{ name: string; text: string | null }>((resolve) => {
+            if (file.size > 1024 * 1024) {
+              resolve({ name: file.name, text: null });
               return;
             }
             const reader = new FileReader();
             reader.onload = () => {
               resolve({
                 name: file.name,
-                text: typeof reader.result === 'string' ? reader.result : undefined,
+                text: typeof reader.result === 'string' ? reader.result : null,
               });
             };
-            reader.onerror = () => resolve({ name: file.name });
+            reader.onerror = () => resolve({ name: file.name, text: null });
             reader.readAsText(file);
           })
       )
     ).then((readFiles) => {
       window.setTimeout(() => {
-        const importedConversations = readFiles.map((item) =>
-          buildUploadedConversation(item.name, item.text)
-        );
-        onImportConversations(importedConversations);
+        const imported: Conversation[] = [];
+        const errors: string[] = [];
+
+        for (const file of readFiles) {
+          const result = parseUploadedConversationFile(file.name, file.text, personaId);
+          if (result.ok) {
+            imported.push(result.conversation);
+          } else {
+            errors.push(result.error);
+          }
+        }
+
+        if (imported.length === 0) {
+          setUploadError(
+            errors[0] ?? 'Could not parse the selected file as a conversation.'
+          );
+          setUploadStage('error');
+          return;
+        }
+
+        onImportConversations(imported);
         setLastImportedTitle(
-          importedConversations.length === 1
-            ? importedConversations[0].title
-            : `${importedConversations.length} conversations`
+          imported.length === 1
+            ? imported[0].title
+            : `${imported.length} conversations`
         );
         setUploadStage('done');
-      }, 850);
+      }, 800);
     });
   };
 
@@ -108,6 +131,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
 
   const handleUploadMore = () => {
     setUploadStage('idle');
+    setUploadError(null);
     window.setTimeout(() => {
       openFilePicker();
     }, 0);
@@ -116,6 +140,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
   const handleCloseUploadDialog = () => {
     setUploadStage('idle');
     setUploadingFileName(null);
+    setUploadError(null);
   };
 
   const handleSendMessage = (content: string, attachmentName?: string) => {
@@ -124,6 +149,59 @@ export const ChatPage: React.FC<ChatPageProps> = ({
       minute: '2-digit',
     });
 
+    const resolution = resolveChatPrompt(
+      content,
+      personaId,
+      conversations,
+      activeConversation,
+      attachmentName
+    );
+
+    // Case 1: Dedicated new conversation (e.g., Tony's Task 1a Taylor Series Convergence)
+    if (resolution.newConversation) {
+      const fullConv = resolution.newConversation;
+      const [userMsg, assistantMsg] = fullConv.messages;
+      // Show user message immediately, then append assistant message after realistic beat
+      onCreateConversation({
+        ...fullConv,
+        messages: [userMsg],
+      });
+      setIsThinking(true);
+      window.setTimeout(() => {
+        onAppendMessage(fullConv.id, assistantMsg);
+        setIsThinking(false);
+      }, 420);
+      return;
+    }
+
+    const assistantReply = resolution.assistantReply;
+    const replyContent =
+      assistantReply?.content ?? 'Let me help you work through that step by step.';
+    const replyActions = assistantReply?.actions;
+
+    // Case 2: Blank screen -> create new conversation in Old Chats
+    if (activeConversation === null) {
+      const created = createGenericNewConversation(
+        content,
+        personaId,
+        replyContent,
+        replyActions,
+        attachmentName
+      );
+      const [userMsg, assistantMsg] = created.messages;
+      onCreateConversation({
+        ...created,
+        messages: [userMsg],
+      });
+      setIsThinking(true);
+      window.setTimeout(() => {
+        onAppendMessage(created.id, assistantMsg);
+        setIsThinking(false);
+      }, 420);
+      return;
+    }
+
+    // Case 3: Continuing an existing conversation
     const userMessage: ChatMessage = {
       id: `msg-user-${Date.now()}`,
       role: 'user',
@@ -131,60 +209,38 @@ export const ChatPage: React.FC<ChatPageProps> = ({
       timestamp: now,
       attachmentName,
     };
-
-    let targetConversationId = activeConversation?.id ?? null;
-    let targetConversationTitle = activeConversation?.title;
-
-    if (!targetConversationId) {
-      const newTitle = deriveTitleFromPrompt(content);
-      const newConversation: Conversation = {
-        id: `conv-${Date.now()}`,
-        title: newTitle,
-        category: 'custom',
-        priority: 'medium',
-        updatedAt: 'Just now',
-        source: 'created',
-        messages: [userMessage],
-      };
-      onCreateConversation(newConversation);
-      targetConversationId = newConversation.id;
-      targetConversationTitle = newConversation.title;
-    } else {
-      onAppendMessage(targetConversationId, userMessage);
-    }
-
+    const targetConvId = activeConversation.id;
+    onAppendMessage(targetConvId, userMessage);
     setIsThinking(true);
-    const replyConversationId = targetConversationId;
-    const replyTitle = targetConversationTitle;
 
     window.setTimeout(() => {
       const assistantMessage: ChatMessage = {
         id: `msg-asst-${Date.now()}`,
         role: 'assistant',
-        content: generateMockAssistantReply(content, replyTitle),
+        content: replyContent,
+        actions: replyActions,
         timestamp: new Date().toLocaleTimeString([], {
           hour: 'numeric',
           minute: '2-digit',
         }),
       };
-      onAppendMessage(replyConversationId, assistantMessage);
+      onAppendMessage(targetConvId, assistantMessage);
       setIsThinking(false);
-    }, 450);
+    }, 420);
   };
 
   return (
     <div className="flex-1 min-h-0 flex overflow-hidden bg-white">
-      {/* Hidden native file input shared by Upload Chats dropzone & Upload more? Yes button */}
       <input
         ref={uploadFileInputRef}
         type="file"
+        accept=".json,.txt,.md,application/json,text/plain"
         multiple
         onChange={handleUploadInputChange}
         className="hidden"
         aria-hidden="true"
       />
 
-      {/* Left Persistent Sidebar */}
       <ChatSidebar
         conversations={conversations}
         activeConversationId={activeConversationId}
@@ -200,24 +256,21 @@ export const ChatPage: React.FC<ChatPageProps> = ({
         onDropFiles={processUploadedFiles}
       />
 
-      {/* Main Chat Area */}
       <main className="flex-1 min-w-0 flex flex-col bg-white overflow-hidden">
         {activeConversation === null ? (
-          /* V3 Empty Chat Screen */
           <div className="flex-1 flex flex-col items-center justify-center px-6 text-center">
             <h1 className="text-3xl sm:text-4xl font-medium tracking-tight text-neutral-900">
               What&apos;s on your mind?
             </h1>
           </div>
         ) : (
-          /* Active Conversation Thread */
           <MessageList
             messages={activeConversation.messages}
             isThinking={isThinking}
+            onTriggerAction={onTriggerChatAction}
           />
         )}
 
-        {/* Study Chat -> button anchored bottom-right of conversation area, above message input */}
         {activeConversation !== null && showStudyChatButton && !isThinking && (
           <div className="px-6 pt-2 pb-1 bg-white shrink-0">
             <div className="max-w-3xl mx-auto flex justify-end">
@@ -233,15 +286,14 @@ export const ChatPage: React.FC<ChatPageProps> = ({
           </div>
         )}
 
-        {/* Persistent Rounded Chat Input at Bottom */}
         <ChatInput onSendMessage={handleSendMessage} disabled={isThinking} />
       </main>
 
-      {/* Centered Upload Progress & Confirmation Dialog */}
       <UploadDialog
         stage={uploadStage}
         uploadingFileName={uploadingFileName}
         lastImportedTitle={lastImportedTitle}
+        errorMessage={uploadError}
         onUploadMore={handleUploadMore}
         onClose={handleCloseUploadDialog}
       />
