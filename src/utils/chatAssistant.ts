@@ -248,7 +248,7 @@ export function parseUploadedConversationFile(
   const isStripeWebhook =
     combinedText.includes('stripe') && combinedText.includes('webhook');
 
-  const conversationId = `conv-upload-${Date.now()}`;
+  const conversationId = `conv-upload-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
   if (isStripeWebhook) {
     return {

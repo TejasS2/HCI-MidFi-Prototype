@@ -3,6 +3,7 @@ import { Paperclip } from 'lucide-react';
 import { ChatActionLink, ChatMessage } from '../../types/chat';
 
 interface MessageListProps {
+  conversationId: string;
   messages: ChatMessage[];
   isThinking: boolean;
   onTriggerAction?: (action: ChatActionLink['action']) => void;
@@ -85,18 +86,28 @@ export function renderMessageBody(content: string) {
 }
 
 export const MessageList: React.FC<MessageListProps> = ({
+  conversationId,
   messages,
   isThinking,
   onTriggerAction,
 }) => {
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const prevConversationIdRef = useRef<string | null>(null);
 
   useEffect(() => {
+    if (prevConversationIdRef.current !== conversationId) {
+      prevConversationIdRef.current = conversationId;
+      if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = 0;
+      }
+      return;
+    }
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length, isThinking]);
+  }, [conversationId, messages.length, isThinking]);
 
   return (
-    <div className="flex-1 overflow-y-auto px-6 pt-8 pb-4">
+    <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-6 pt-8 pb-4">
       <div className="max-w-3xl mx-auto space-y-6">
         {messages.map((message) => {
           const isUser = message.role === 'user';

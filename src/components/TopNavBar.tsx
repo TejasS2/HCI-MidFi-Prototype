@@ -1,5 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Download, RotateCcw, UserCircle2 } from 'lucide-react';
+import {
+  BookOpen,
+  ClipboardCheck,
+  Download,
+  MessageSquare,
+  RotateCcw,
+  UserCircle2,
+} from 'lucide-react';
 import { PERSONA_PROFILES } from '../data/personaData';
 import { NavigationTab, PersonaId } from '../types/chat';
 
@@ -11,10 +18,13 @@ interface TopNavBarProps {
   onResetAll: () => void;
 }
 
-const NAV_TABS: { id: NavigationTab; label: string }[] = [
-  { id: 'chat', label: 'Chat' },
-  { id: 'study', label: 'Study' },
-  { id: 'practice', label: 'Practice' },
+const FEATURE_TABS: {
+  id: Exclude<NavigationTab, 'chat'>;
+  label: string;
+  Icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: 'study', label: 'Study', Icon: BookOpen },
+  { id: 'practice', label: 'Practice', Icon: ClipboardCheck },
 ];
 
 export const TopNavBar: React.FC<TopNavBarProps> = ({
@@ -43,34 +53,75 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   }, [profileOpen]);
 
   const currentProfile = PERSONA_PROFILES[activePersona];
+  const isChatSelected = activeTab === 'chat';
 
   return (
     <header className="h-16 px-6 border-b border-neutral-200 bg-white flex items-center justify-between gap-8 shrink-0 z-20">
-      <nav aria-label="Primary navigation" className="flex items-center gap-10">
-        {NAV_TABS.map((tab) => {
-          const isSelected = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => onSelectTab(tab.id)}
-              aria-current={isSelected ? 'page' : undefined}
-              className={`relative py-2 text-base font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-4 rounded-xs ${
-                isSelected
-                  ? 'text-neutral-950 font-semibold'
-                  : 'text-neutral-500 hover:text-neutral-900'
+      <nav aria-label="Primary navigation" className="h-full flex items-center gap-3">
+        {/* Conventional Chat tab */}
+        <div className="relative h-full flex items-center">
+          <button
+            type="button"
+            onClick={() => onSelectTab('chat')}
+            aria-current={isChatSelected ? 'page' : undefined}
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2 ${
+              isChatSelected
+                ? 'bg-neutral-100 border-neutral-300 text-neutral-950 font-semibold'
+                : 'bg-transparent border-transparent text-neutral-600 font-medium hover:bg-neutral-100/80 hover:text-neutral-950'
+            }`}
+          >
+            <MessageSquare
+              className={`w-4 h-4 shrink-0 ${
+                isChatSelected ? 'text-neutral-900 stroke-[2.2]' : 'text-neutral-500 stroke-[1.75]'
               }`}
-            >
-              {tab.label}
-              {isSelected && (
-                <span
-                  aria-hidden="true"
-                  className="absolute left-0 right-0 -bottom-0.5 h-0.5 bg-neutral-900 rounded-full"
-                />
-              )}
-            </button>
-          );
-        })}
+              aria-hidden="true"
+            />
+            <span>Chat</span>
+          </button>
+          {isChatSelected && (
+            <span
+              aria-hidden="true"
+              className="absolute left-2 right-2 bottom-0 h-[3px] bg-neutral-900 rounded-t-full"
+            />
+          )}
+        </div>
+
+        <span aria-hidden="true" className="h-6 w-px bg-neutral-200 mx-1 shrink-0" />
+
+        {/* Distinct Study & Practice learning tabs */}
+        <div className="h-full flex items-center gap-2.5">
+          {FEATURE_TABS.map(({ id, label, Icon }) => {
+            const isSelected = activeTab === id;
+            return (
+              <div key={id} className="relative h-full flex items-center">
+                <button
+                  type="button"
+                  onClick={() => onSelectTab(id)}
+                  aria-current={isSelected ? 'page' : undefined}
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg border text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-700 focus-visible:ring-offset-2 ${
+                    isSelected
+                      ? 'bg-indigo-700 border-indigo-700 text-white font-semibold shadow-xs'
+                      : 'bg-indigo-50 border-indigo-200 text-indigo-800 font-medium hover:bg-indigo-100 hover:border-indigo-300 hover:text-indigo-950'
+                  }`}
+                >
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      isSelected ? 'text-white stroke-[2.2]' : 'text-indigo-700 stroke-[1.85]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>{label}</span>
+                </button>
+                {isSelected && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-2 right-2 bottom-0 h-[3px] bg-indigo-700 rounded-t-full"
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
       </nav>
 
       <div className="relative shrink-0" ref={popoverRef}>

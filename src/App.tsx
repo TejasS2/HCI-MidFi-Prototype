@@ -128,14 +128,26 @@ export function App() {
     if (imported.length === 0) return;
     updateCurrentWorkspace((prev) => {
       // Avoid duplicating if the exact same uploaded title is imported twice
-      const existingTitles = new Set(prev.conversations.map((c) => c.title.toLowerCase()));
-      const deduplicated = imported.filter(
-        (c) => !existingTitles.has(c.title.toLowerCase())
+      const existingByTitle = new Map(
+        prev.conversations.map((c) => [c.title.toLowerCase(), c])
       );
-      const toPrepend = deduplicated.length > 0 ? deduplicated : imported;
+      const deduplicated = imported.filter(
+        (c) => !existingByTitle.has(c.title.toLowerCase())
+      );
+
+      if (deduplicated.length > 0) {
+        return {
+          ...prev,
+          conversations: [...deduplicated, ...prev.conversations],
+          activeConversationId: deduplicated[0].id,
+        };
+      }
+
+      // If re-importing an already-present conversation, open the existing entry cleanly
+      const existingMatch = existingByTitle.get(imported[0].title.toLowerCase());
       return {
         ...prev,
-        conversations: [...toPrepend, ...prev.conversations],
+        activeConversationId: existingMatch?.id ?? prev.activeConversationId,
       };
     });
   };

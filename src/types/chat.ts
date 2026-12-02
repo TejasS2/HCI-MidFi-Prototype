@@ -72,6 +72,7 @@ export interface Conversation {
   title: string;
   topic: string;
   priority: StudyPriority;
+  priorityReason?: string;
   source: ConversationSource;
   updatedAt: string;
   messages: ChatMessage[];
@@ -110,6 +111,12 @@ export interface PersonaWorkspaceState {
   activeConversationId: string | null;
   studyConversationId: string | null;
   studyFollowUpMessages: Record<string, ChatMessage[]>;
+  studyQuickCheckAnswers?: Record<string, boolean>;
+  studyQuizState?: {
+    conversationId: string;
+    active: boolean;
+    checkIndex: number;
+  } | null;
   practiceConfig: PracticeConfig;
   activePracticeSession: ActivePracticeSession | null;
 }

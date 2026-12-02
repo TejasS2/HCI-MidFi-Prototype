@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { AlertCircle, Loader2 } from 'lucide-react';
 
 export type UploadDialogStage = 'idle' | 'uploading' | 'done' | 'error';
@@ -8,6 +8,7 @@ interface UploadDialogProps {
   uploadingFileName: string | null;
   lastImportedTitle: string | null;
   errorMessage: string | null;
+  warningMessage?: string | null;
   onUploadMore: () => void;
   onClose: () => void;
 }
@@ -17,9 +18,21 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({
   uploadingFileName,
   lastImportedTitle,
   errorMessage,
+  warningMessage,
   onUploadMore,
   onClose,
 }) => {
+  useEffect(() => {
+    if (stage !== 'done' && stage !== 'error') return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [stage, onClose]);
+
   if (stage === 'idle') return null;
 
   return (
@@ -57,8 +70,13 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({
                 Done! Upload more?
               </h2>
               {lastImportedTitle && (
-                <p className="mt-2 text-sm text-neutral-500">
-                  Added “{lastImportedTitle}” to Old Chats.
+                <p className="mt-2 text-sm text-neutral-600">
+                  Opened “{lastImportedTitle}” and added it to Old Chats.
+                </p>
+              )}
+              {warningMessage && (
+                <p className="mt-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                  Note: {warningMessage}
                 </p>
               )}
             </div>

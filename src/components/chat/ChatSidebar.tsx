@@ -1,10 +1,32 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CirclePlus, Upload } from 'lucide-react';
-import { Conversation } from '../../types/chat';
+import { Conversation, StudyPriority } from '../../types/chat';
+
+const PRIORITY_STYLES: Record<
+  StudyPriority,
+  { label: string; containerClass: string; dotClass: string }
+> = {
+  high: {
+    label: 'High',
+    containerClass: 'bg-red-50/90 text-red-700 border-red-200/80',
+    dotClass: 'bg-red-500/80',
+  },
+  medium: {
+    label: 'Medium',
+    containerClass: 'bg-amber-50/90 text-amber-800 border-amber-200/80',
+    dotClass: 'bg-amber-500/80',
+  },
+  low: {
+    label: 'Low',
+    containerClass: 'bg-emerald-50/90 text-emerald-700 border-emerald-200/80',
+    dotClass: 'bg-emerald-500/80',
+  },
+};
 
 interface ChatSidebarProps {
   conversations: Conversation[];
   activeConversationId: string | null;
+  uploadNotice?: string | null;
   onNewChat: () => void;
   onSelectConversation: (conversationId: string) => void;
   onRequestFilePicker: () => void;
@@ -14,12 +36,20 @@ interface ChatSidebarProps {
 export const ChatSidebar: React.FC<ChatSidebarProps> = ({
   conversations,
   activeConversationId,
+  uploadNotice,
   onNewChat,
   onSelectConversation,
   onRequestFilePicker,
   onDropFiles,
 }) => {
   const [isDragOver, setIsDragOver] = useState(false);
+  const activeItemRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (activeConversationId) {
+      activeItemRef.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [activeConversationId]);
 
   const handleDragOver = (event: React.DragEvent<HTMLButtonElement>) => {
     event.preventDefault();
@@ -78,6 +108,12 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
             {isDragOver ? 'Drop file to import' : 'Click or drag & drop'}
           </span>
         </button>
+
+        {uploadNotice && (
+          <p role="status" className="text-xs text-neutral-600 px-1">
+            {uploadNotice}
+          </p>
+        )}
       </div>
 
       {/* Old Chats Section */}
@@ -87,25 +123,39 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
         </h2>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-3 pb-4 space-y-0.5">
+      <div className="flex-1 overflow-y-auto px-3 pb-4 space-y-1">
         {conversations.length === 0 ? (
           <p className="px-2 py-4 text-xs text-neutral-500">No saved conversations yet.</p>
         ) : (
           conversations.map((conversation) => {
             const isSelected = conversation.id === activeConversationId;
+            const priorityStyle = PRIORITY_STYLES[conversation.priority];
             return (
               <button
                 key={conversation.id}
+                ref={isSelected ? activeItemRef : undefined}
                 type="button"
                 onClick={() => onSelectConversation(conversation.id)}
                 aria-current={isSelected ? 'true' : undefined}
-                className={`w-full text-left px-3 py-2.5 rounded-lg text-sm transition-colors cursor-pointer flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 ${
+                className={`w-full text-left px-3 py-2.5 rounded-lg text-sm transition-colors cursor-pointer flex items-center justify-between gap-2 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 ${
                   isSelected
-                    ? 'bg-neutral-200/80 text-neutral-950 font-medium'
-                    : 'text-neutral-700 hover:bg-neutral-200/50 hover:text-neutral-950'
+                    ? 'bg-neutral-200/90 border-neutral-300/80 text-neutral-950 font-semibold'
+                    : 'border-transparent text-neutral-700 hover:bg-neutral-200/50 hover:text-neutral-950'
                 }`}
               >
-                <span className="truncate">{conversation.title}</span>
+                <span className="truncate min-w-0">{conversation.title}</span>
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] leading-4 font-medium shrink-0 whitespace-nowrap ${priorityStyle.containerClass}`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${priorityStyle.dotClass}`}
+                  />
+                  <span>
+                    {priorityStyle.label}
+                    <span className="sr-only"> priority</span>
+                  </span>
+                </span>
               </button>
             );
           })

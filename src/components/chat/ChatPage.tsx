@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import {
   ChatActionLink,
@@ -44,8 +44,11 @@ export const ChatPage: React.FC<ChatPageProps> = ({
   const [uploadingFileName, setUploadingFileName] = useState<string | null>(null);
   const [lastImportedTitle, setLastImportedTitle] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadWarning, setUploadWarning] = useState<string | null>(null);
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
 
   const uploadFileInputRef = useRef<HTMLInputElement>(null);
+  const noticeTimerRef = useRef<number | null>(null);
 
   const activeConversation =
     conversations.find((c) => c.id === activeConversationId) ?? null;
@@ -53,13 +56,48 @@ export const ChatPage: React.FC<ChatPageProps> = ({
   const showStudyChatButton =
     activeConversation !== null && activeConversation.messages.length > 0;
 
+  useEffect(() => {
+    const input = uploadFileInputRef.current;
+    if (!input) return;
+
+    const handleFilePickerCancel = () => {
+      setUploadNotice('Upload cancelled.');
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+      noticeTimerRef.current = window.setTimeout(() => {
+        setUploadNotice(null);
+        noticeTimerRef.current = null;
+      }, 4000);
+    };
+
+    input.addEventListener('cancel', handleFilePickerCancel);
+    return () => {
+      input.removeEventListener('cancel', handleFilePickerCancel);
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const clearUploadNotice = () => {
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = null;
+    }
+    setUploadNotice(null);
+  };
+
   const openFilePicker = () => {
+    clearUploadNotice();
     uploadFileInputRef.current?.click();
   };
 
   const processUploadedFiles = (files: FileList | File[]) => {
     const fileArray = Array.from(files);
     if (fileArray.length === 0) return;
+
+    clearUploadNotice();
 
     const displayName =
       fileArray.length === 1
@@ -68,6 +106,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
 
     setUploadingFileName(displayName);
     setUploadError(null);
+    setUploadWarning(null);
     setUploadStage('uploading');
 
     Promise.all(
@@ -111,12 +150,14 @@ export const ChatPage: React.FC<ChatPageProps> = ({
           return;
         }
 
+        setIsThinking(false);
         onImportConversations(imported);
         setLastImportedTitle(
           imported.length === 1
             ? imported[0].title
             : `${imported.length} conversations`
         );
+        setUploadWarning(errors.length > 0 ? errors[0] : null);
         setUploadStage('done');
       }, 800);
     });
@@ -132,6 +173,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
   const handleUploadMore = () => {
     setUploadStage('idle');
     setUploadError(null);
+    setUploadWarning(null);
     window.setTimeout(() => {
       openFilePicker();
     }, 0);
@@ -141,6 +183,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
     setUploadStage('idle');
     setUploadingFileName(null);
     setUploadError(null);
+    setUploadWarning(null);
   };
 
   const handleSendMessage = (content: string, attachmentName?: string) => {
@@ -244,11 +287,14 @@ export const ChatPage: React.FC<ChatPageProps> = ({
       <ChatSidebar
         conversations={conversations}
         activeConversationId={activeConversationId}
+        uploadNotice={uploadNotice}
         onNewChat={() => {
+          clearUploadNotice();
           onSelectConversation(null);
           setIsThinking(false);
         }}
         onSelectConversation={(id) => {
+          clearUploadNotice();
           onSelectConversation(id);
           setIsThinking(false);
         }}
@@ -265,6 +311,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
           </div>
         ) : (
           <MessageList
+            conversationId={activeConversation.id}
             messages={activeConversation.messages}
             isThinking={isThinking}
             onTriggerAction={onTriggerChatAction}
@@ -294,6 +341,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
         uploadingFileName={uploadingFileName}
         lastImportedTitle={lastImportedTitle}
         errorMessage={uploadError}
+        warningMessage={uploadWarning}
         onUploadMore={handleUploadMore}
         onClose={handleCloseUploadDialog}
       />
